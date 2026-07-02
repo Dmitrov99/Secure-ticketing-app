@@ -1,0 +1,11 @@
+# Lozinke - NIKAD na GitHub
+.env
+*.key
+*.pem
+*.p12
+
+# macOS metapodaci - beskorisni
+.DS_Store
+
+# Node.js ovisnosti - prevelike
+node_modules/

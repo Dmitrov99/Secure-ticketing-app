@@ -1,0 +1,69 @@
+name: CI/CD Build, Scan, Push
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    strategy:
+      matrix:
+        service: [api, frontend, worker]
+
+    steps:
+      - name: Checkout koda
+        uses: actions/checkout@v4
+
+      - name: Login u ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build ${{ matrix.service }} slika
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: 1-dio-compose/${{ matrix.service }}/Containerfile
+          push: false
+          tags: ${{ env.IMAGE_PREFIX }}/ticketing-${{ matrix.service }}:${{ github.sha }}
+          load: true
+
+      - name: Instaliraj Trivy
+        run: |
+          sudo apt-get install -y wget apt-transport-https gnupg lsb-release
+          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo apt-key add -
+          echo "deb https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee -a /etc/apt/sources.list.d/trivy.list
+          sudo apt-get update
+          sudo apt-get install -y trivy
+
+      - name: Trivy scan ${{ matrix.service }}
+        run: |
+          trivy image \
+            --format table \
+            --exit-code 1 \
+            --severity CRITICAL \
+            --ignore-unfixed \
+            ${{ env.IMAGE_PREFIX }}/ticketing-${{ matrix.service }}:${{ github.sha }}
+
+      - name: Push ${{ matrix.service }} sliku
+        if: success()
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: 1-dio-compose/${{ matrix.service }}/Containerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/ticketing-${{ matrix.service }}:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/ticketing-${{ matrix.service }}:latest

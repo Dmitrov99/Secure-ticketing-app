@@ -1,0 +1,111 @@
+services:
+  #baza
+  postgres:
+    image: postgres:16-alpine
+    container_name: ticketing-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ../devops-project-app-main/infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - backend
+      #redis
+  redis:
+    image: redis:7-alpine
+    container_name: ticketing-redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - backend
+
+    #api
+  api:
+    build:
+      context: ..
+      dockerfile: MitrovicDomagoj_Projekt/1-dio-compose/api/Containerfile
+    container_name: ticketing-api
+    ports:
+      - "${API_PORT}:8080"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - backend
+      - frontend
+
+    #front
+  frontend:
+    build:
+      context: ..
+      dockerfile: MitrovicDomagoj_Projekt/1-dio-compose/frontend/Containerfile
+    container_name: ticketing-frontend
+    ports:
+      - "${FRONTEND_PORT}:3000"
+    environment:
+      FRONTEND_PORT: 3000
+      API_BASE_URL: http://localhost:${API_PORT}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - frontend
+
+    #worker
+
+  worker:
+    build:
+      context: ..
+      dockerfile: MitrovicDomagoj_Projekt/1-dio-compose/worker/Containerfile
+    container_name: ticketing-worker
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: ${REDIS_PORT}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+
+    #Volumes/networks
+volumes:
+  postgres_data:
+
+networks:
+  backend:
+    driver: bridge
+  frontend:
+    driver: bridge
